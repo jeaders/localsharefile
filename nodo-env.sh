@@ -61,6 +61,34 @@ nodo_setup_path() {
     return 0
 }
 
+# Importa in ambiente le sole variabili NODO_* presenti in .env.
+# Il file non viene eseguito come script: i valori contengono spesso #, spazi e
+# caratteri speciali (DATABASE_URL) che romperebbero il sourcing.
+nodo_load_env_file() {
+    local file="${1:-}" line key value
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        case "$line" in
+            *=*) ;;
+            *) continue ;;
+        esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="${key#export }"
+        case "$key" in
+            NODO_*) ;;
+            *) continue ;;
+        esac
+        value="${value%\"}"; value="${value#\"}"
+        value="${value%\'}"; value="${value#\'}"
+        [ -n "$value" ] || continue
+        export "$key=$value"
+    done < "$file"
+}
+
 # Apre il browser di sistema. Funziona su macOS e Linux, senza bloccare.
 apri_browser() {
     local url="${1:-${NODO_HTTPS_URL:-https://localhost:3443}}"

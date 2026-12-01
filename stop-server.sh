@@ -4,6 +4,9 @@ set -uo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PID_FILE="$PROJECT_DIR/.server.pid"
 PGID_FILE="$PROJECT_DIR/.server.pid.pgid"
+
+source "$PROJECT_DIR/nodo-env.sh"
+nodo_load_env_file "$PROJECT_DIR/.env"
 HTTP_PORT="${NODO_HTTP_PORT:-3000}"
 HTTPS_PORT="${NODO_HTTPS_PORT:-3443}"
 FORCE=0
@@ -19,10 +22,14 @@ if [ "$INTERACTIVE" = "1" ]; then
 fi
 
 stop_pid() {
-    local pid="$1" pgid="$2" i
-    if [ -n "$pgid" ]; then
+    local pid="$1" pgid="$2" i own_pgid
+    own_pgid=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')
+    # Il gruppo si termina solo se è davvero del server: su macOS il processo
+    # eredita il gruppo della shell e ucciderlo chiuderebbe anche il terminale.
+    if [ -n "$pgid" ] && [ "$pgid" != "$own_pgid" ]; then
         kill -- -"$pgid" 2>/dev/null || kill "$pid" 2>/dev/null || true
     else
+        pkill -P "$pid" 2>/dev/null || true
         kill "$pid" 2>/dev/null || true
     fi
 
@@ -32,9 +39,10 @@ stop_pid() {
     done
 
     echo "Forzatura dell'arresto..."
-    if [ -n "$pgid" ]; then
+    if [ -n "$pgid" ] && [ "$pgid" != "$own_pgid" ]; then
         kill -9 -- -"$pgid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
     else
+        pkill -9 -P "$pid" 2>/dev/null || true
         kill -9 "$pid" 2>/dev/null || true
     fi
 }

@@ -5,11 +5,20 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PID_FILE="$PROJECT_DIR/.server.pid"
 PGID_FILE="$PROJECT_DIR/.server.pid.pgid"
 LOG_FILE="$PROJECT_DIR/.server.log"
-HTTP_PORT="${NODO_HTTP_PORT:-3000}"
-HTTPS_PORT="${NODO_HTTPS_PORT:-3443}"
-export NODO_HTTPS_URL="https://localhost:$HTTPS_PORT"
 
 source "$PROJECT_DIR/nodo-env.sh"
+
+# Le NODO_* possono arrivare da .env, dall'ambiente o dai valori predefiniti.
+nodo_load_env_file "$PROJECT_DIR/.env"
+HTTP_PORT="${NODO_HTTP_PORT:-3000}"
+HTTPS_PORT="${NODO_HTTPS_PORT:-3443}"
+
+# Esportate di proposito: https-proxy.ts e le rotte Next leggono process.env,
+# non le variabili di questa shell. Senza export una porta personalizzata
+# restava sulle 3443 mentre l'app ne annunciava un'altra.
+export NODO_HTTP_PORT="$HTTP_PORT"
+export NODO_HTTPS_PORT="$HTTPS_PORT"
+export NODO_HTTPS_URL="https://localhost:$HTTPS_PORT"
 
 INTERACTIVE=0
 if [ -t 0 ] && [ -t 1 ]; then
@@ -79,8 +88,16 @@ else
 fi
 PARENT_PID=$!
 echo "$PARENT_PID" >"$PID_FILE"
+# Su macOS setsid non esiste: il figlio eredita il gruppo di processi della
+# shell che ha lanciato lo script. Salvare quel PGID significherebbe, allo
+# stop, uccidere anche il terminale dell'utente: in quel caso non si salva.
+OWN_PGID=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')
 PGID=$(ps -o pgid= -p "$PARENT_PID" 2>/dev/null | tr -d ' ')
-[ -n "$PGID" ] && echo "$PGID" >"$PGID_FILE"
+if [ -n "$PGID" ] && [ "$PGID" != "$OWN_PGID" ]; then
+    echo "$PGID" >"$PGID_FILE"
+else
+    rm -f "$PGID_FILE"
+fi
 
 echo "Attesa del server..."
 for _ in $(seq 1 30); do

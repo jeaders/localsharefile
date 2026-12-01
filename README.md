@@ -235,6 +235,10 @@ curl -H "X-Nodo-Token: $TOKEN" -o scaricato.zip https://localhost:3443/api/files
 | `npm run helper` / `helper:install` | helper di input nativo |
 | `npm run lint` / `typecheck` | ESLint e TypeScript |
 
+Per avviare e fermare tutto con un doppio clic, senza terminale: su **macOS**
+`Avvia-NODO.command` e `Ferma-NODO.command` (Finder apre il Terminale), su **Linux**
+`Avvia-Server.desktop` e `Ferma-Server.desktop`.
+
 ## Database e migrazioni
 
 - Schema in `src/db/schema.ts` (Drizzle ORM), tabelle `devices`, `files`, `signals`.
