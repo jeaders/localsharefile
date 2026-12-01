@@ -18,7 +18,7 @@
     "start": "next start -H 127.0.0.1",
     "start:https": "tsx https-proxy.ts",
     "helper": "npm --prefix helper start",
-    "helper:install": "npm --prefix helper install",
+    "helper:install": "npm --prefix helper install && bash helper/build-native.sh",
     "server": "./start-server.sh",
     "server:stop": "./stop-server.sh",
     "cert": "./scripts/gen-cert.sh",

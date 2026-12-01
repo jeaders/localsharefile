@@ -133,9 +133,18 @@ export function RemoteScreenCard({ screen, selectedDevice, thisDeviceKey }: Prop
           <span className={screen.nativeHelperUp ? "status-dot online" : "status-dot offline"} />
           <span>
             {screen.nativeHelperUp === null && "Verifica helper nativo…"}
-            {screen.nativeHelperUp === true && "Helper nativo ATTIVO — mouse e tastiera reali"}
+            {screen.nativeHelperUp === true && screen.nativeHelperTrusted !== false && (
+              "Helper nativo ATTIVO — mouse e tastiera reali"
+            )}
+            {screen.nativeHelperUp === true && screen.nativeHelperTrusted === false && (
+              <>
+                Helper attivo ma <b>senza permesso Accessibilità</b>: macOS scarta i click.
+                Impostazioni di Sistema → Privacy e Sicurezza → Accessibilità, abilita il
+                terminale che avvia NODO e riavvialo.
+              </>
+            )}
             {screen.nativeHelperUp === false &&
-              "Helper nativo non attivo — controllo limitato alla pagina (avvia: npm run helper)"}
+              "Helper nativo non attivo — controllo limitato alla pagina (riavvia il server: lo avvia lui)"}
           </span>
         </div>
         <strong>

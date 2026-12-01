@@ -63,6 +63,7 @@ export function useScreenShare({
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isControllingRemote, setIsControllingRemote] = useState(false);
   const [nativeHelperUp, setNativeHelperUp] = useState<boolean | null>(null);
+  const [nativeHelperTrusted, setNativeHelperTrusted] = useState<boolean | null>(null);
   const [screenError, setScreenError] = useState<string | null>(null);
 
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -200,8 +201,8 @@ export function useScreenShare({
     }
   }, []);
 
-  const checkNativeHelper = useCallback(async () => {
-    if (helperStateRef.current !== "unknown") return;
+  const checkNativeHelper = useCallback(async (force = false) => {
+    if (!force && helperStateRef.current === "up") return;
     try {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 1200);
@@ -209,9 +210,28 @@ export function useScreenShare({
       window.clearTimeout(timer);
       helperStateRef.current = response.ok ? "up" : "down";
       setNativeHelperUp(response.ok);
+
+      // Su macOS l'helper può essere attivo ma senza il permesso Accessibilità:
+      // in quel caso gli eventi vengono scartati dal sistema e sembra rotto.
+      if (response.ok) {
+        try {
+          const token = storedToken();
+          const test = await fetch(`${HELPER_URL}/selftest`, {
+            headers: token ? { "X-Nodo-Token": token } : {},
+          });
+          if (test.ok) setNativeHelperTrusted(true);
+          else if (test.status === 503) setNativeHelperTrusted(false);
+          else setNativeHelperTrusted(null);
+        } catch {
+          setNativeHelperTrusted(null);
+        }
+      } else {
+        setNativeHelperTrusted(null);
+      }
     } catch {
       helperStateRef.current = "down";
       setNativeHelperUp(false);
+      setNativeHelperTrusted(null);
     }
   }, []);
 
@@ -443,6 +463,14 @@ export function useScreenShare({
     [getPeer, sendSignal],
   );
 
+  // L'helper può essere avviato dopo la pagina (o riavviato): senza un nuovo
+  // controllo restava "down" per sempre e il controllo restava alla pagina.
+  useEffect(() => {
+    if (nativeHelperUp === true) return;
+    const timer = window.setInterval(() => void checkNativeHelper(true), 10_000);
+    return () => window.clearInterval(timer);
+  }, [checkNativeHelper, nativeHelperUp]);
+
   const stopScreenShare = useCallback(() => {
     if (localStreamRef.current) {
       for (const track of localStreamRef.current.getTracks()) track.stop();
@@ -552,6 +580,16 @@ export function useScreenShare({
       const track = stream.getVideoTracks()[0];
       if (track) track.onended = () => stopScreenShare();
 
+      // Le coordinate sono normalizzate sullo schermo intero: se si condivide
+      // una sola finestra il mouse remoto finirebbe nel punto sbagliato.
+      const surface = (track?.getSettings?.() as { displaySurface?: string } | undefined)
+        ?.displaySurface;
+      if (surface && surface !== "monitor") {
+        toastRef.current(
+          "Stai condividendo una finestra o una scheda: per cliccare ovunque scegli «Schermo intero» nel selettore.",
+        );
+      }
+
       const target =
         selectedDevice && selectedDevice.deviceKey !== thisDeviceKey
           ? selectedDevice
@@ -599,6 +637,24 @@ export function useScreenShare({
     const video = remoteVideoRef.current;
     if (!video) return;
 
+    // Il <video> mantiene le proporzioni dello schermo remoto: sopra/sotto (o
+    // ai lati) restano bande nere. Normalizzando sul rettangolo dell'elemento,
+    // ogni click finiva spostato rispetto al punto reale.
+    const contentRect = () => {
+      const rect = video.getBoundingClientRect();
+      const vw = video.videoWidth || rect.width;
+      const vh = video.videoHeight || rect.height;
+      const scale = Math.min(rect.width / vw, rect.height / vh) || 1;
+      const width = vw * scale;
+      const height = vh * scale;
+      return {
+        left: rect.left + (rect.width - width) / 2,
+        top: rect.top + (rect.height - height) / 2,
+        width,
+        height,
+      };
+    };
+
     const sendInput = (
       type: string,
       x: number,
@@ -607,7 +663,7 @@ export function useScreenShare({
     ) => {
       const channel = findOpenChannel();
       if (!channel) return;
-      const rect = video.getBoundingClientRect();
+      const rect = contentRect();
       const normalizedX = Math.max(0, Math.min(1, (x - rect.left) / rect.width));
       const normalizedY = Math.max(0, Math.min(1, (y - rect.top) / rect.height));
       channel.send(
@@ -635,8 +691,19 @@ export function useScreenShare({
         altKey: event.altKey,
         shiftKey: event.shiftKey,
       });
-    const onClick = (event: MouseEvent) =>
+    const onClick = (event: MouseEvent) => {
+      // Il doppio click arriva come click+click+dblclick: i due click singoli
+      // vengono saltati, altrimenti sul remoto si aprivano/chiudevano cose.
+      if (event.detail > 1) return;
       sendInput("click", event.clientX, event.clientY, {
+        button: event.button,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+      });
+    };
+    const onDoubleClick = (event: MouseEvent) =>
+      sendInput("dblclick", event.clientX, event.clientY, {
         button: event.button,
         ctrlKey: event.ctrlKey,
         altKey: event.altKey,
@@ -692,6 +759,7 @@ export function useScreenShare({
     video.addEventListener("mousedown", onMouseDown);
     video.addEventListener("mouseup", onMouseUp);
     video.addEventListener("click", onClick);
+    video.addEventListener("dblclick", onDoubleClick);
     video.addEventListener("wheel", onWheel);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -701,6 +769,7 @@ export function useScreenShare({
       video.removeEventListener("mousedown", onMouseDown);
       video.removeEventListener("mouseup", onMouseUp);
       video.removeEventListener("click", onClick);
+      video.removeEventListener("dblclick", onDoubleClick);
       video.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -811,6 +880,7 @@ export function useScreenShare({
     isFullScreen,
     isControllingRemote,
     nativeHelperUp,
+    nativeHelperTrusted,
     screenError,
     // elementi video
     registerVideos,

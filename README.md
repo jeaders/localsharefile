@@ -319,16 +319,34 @@ verificabili puoi mettere `DATABASE_SSL_REJECT_UNAUTHORIZED=false`; il default �
 
 ## Controllo remoto nativo (helper)
 
-Il browser non può muovere il mouse di sistema: serve un piccolo processo locale.
+Il browser non può muovere il mouse di sistema: serve un piccolo processo locale, che
+`npm run server` avvia **da solo** insieme al proxy (e `npm run server:stop` ferma).
 
 ```bash
-npm run helper:install
-npm run helper          # in ascolto su http://127.0.0.1:8899
+npm run helper:install  # dipendenze + compilazione dell'iniettore nativo
+npm run helper          # solo se lo vuoi avviare a mano, su http://127.0.0.1:8899
 ```
 
-Su **macOS** va concesso il permesso *Impostazioni di Sistema → Privacy e sicurezza →
-Accessibilità* al terminale (o all'app) da cui lanci l'helper. Senza permesso l'helper
-parte ma il mouse non si muove. Dettagli e troubleshooting in [helper/README.md](helper/README.md).
+Su **macOS** l'iniezione usa un binario CoreGraphics scritto per NODO
+(`helper/native/nodo-input.swift`, compilato da `helper/build-native.sh`): nut.js non è
+utilizzabile su tutte le macchine, perché il suo binario precompilato può essere rifiutato
+dalla policy di sistema. Su Windows/Linux resta nut.js.
+
+**Permesso obbligatorio su macOS.** Senza *Impostazioni di Sistema → Privacy e sicurezza →
+Accessibilità* al terminale che avvia NODO, l'helper gira ma macOS scarta i click e i tasti.
+L'app lo dice in chiaro nella scheda «Schermo Reale»; per verificare da terminale:
+
+```bash
+TOKEN=$(cat data/nodo-token)
+curl -s -H "X-Nodo-Token: $TOKEN" http://127.0.0.1:8899/selftest
+# {"ok":true,...,"trusted":true,...}  ← permesso ok
+# {"ok":false,"trusted":false,...}    ← manca il permesso
+```
+
+**Controllo totale.** Le coordinate sono normalizzate sullo schermo: condividi
+**l'intero schermo**, non una singola finestra, altrimenti i click finiscono fuori posto
+(l'app te lo segnala). Con l'helper attivo puoi aprire cartelle, cambiare finestre, usare
+scorciatoie (Ctrl/Cmd, Alt, Shift), trascinare, doppio clic e rotella.
 
 Sicurezza dell'helper: accetta solo origini `localhost`/`127.0.0.1`/`10.x`/`192.168.x`/
 `172.16-31.x` e richiede `X-Nodo-Token`; tutto il resto è 403/401.

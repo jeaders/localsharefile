@@ -5,6 +5,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PID_FILE="$PROJECT_DIR/.server.pid"
 PGID_FILE="$PROJECT_DIR/.server.pid.pgid"
 LOG_FILE="$PROJECT_DIR/.server.log"
+HELPER_LOG="$PROJECT_DIR/.helper.log"
+HELPER_PID_FILE="$PROJECT_DIR/.helper.pid"
 
 source "$PROJECT_DIR/nodo-env.sh"
 
@@ -113,6 +115,28 @@ if [ ! -f "$PROJECT_DIR/localhost-cert.pem" ] || [ ! -f "$PROJECT_DIR/localhost-
     "$PROJECT_DIR/scripts/gen-cert.sh" || { echo "ERRORE: generazione certificato fallita."; exit 1; }
 fi
 
+# L'helper muove mouse e tastiera reali: senza, il controllo remoto si ferma
+# dentro la pagina NODO. Lo avviamo insieme al server, se è installato.
+start_helper() {
+    [ -d "$PROJECT_DIR/helper/node_modules" ] || return 0
+    if curl -s --max-time 1 http://127.0.0.1:8899/health >/dev/null 2>&1; then
+        echo "Helper input nativo già attivo su 127.0.0.1:8899."
+        return 0
+    fi
+    nohup node "$PROJECT_DIR/helper/input-agent.mjs" >"$HELPER_LOG" 2>&1 &
+    echo "$!" >"$HELPER_PID_FILE"
+    for _ in $(seq 1 12); do
+        if curl -s --max-time 1 http://127.0.0.1:8899/health >/dev/null 2>&1; then
+            echo "Helper input nativo attivo: mouse e tastiera reali disponibili."
+            return 0
+        fi
+        sleep 0.3
+    done
+    echo "Helper non avviato (vedi $HELPER_LOG)."
+    echo "Su macOS serve il permesso Accessibilità al terminale che avvia NODO."
+    return 0
+}
+
 echo "Avvio del server Next.js con proxy HTTPS..."
 
 # setsid (Linux) crea una nuova sessione; su macOS non esiste, si usa nohup.
@@ -141,6 +165,8 @@ for _ in $(seq 1 30); do
         echo "Server avviato (PID: $PARENT_PID)"
         echo "  HTTPS: https://localhost:$HTTPS_PORT"
         echo "  HTTP:  http://localhost:$HTTP_PORT (solo redirect a HTTPS)"
+        echo ""
+        start_helper
         echo ""
         echo "Token di accesso: data/nodo-token"
         echo "Il primo dispositivo collegato via localhost viene accoppiato in automatico;"

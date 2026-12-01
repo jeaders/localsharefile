@@ -4,6 +4,7 @@ set -uo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PID_FILE="$PROJECT_DIR/.server.pid"
 PGID_FILE="$PROJECT_DIR/.server.pid.pgid"
+HELPER_PID_FILE="$PROJECT_DIR/.helper.pid"
 
 source "$PROJECT_DIR/nodo-env.sh"
 nodo_load_env_file "$PROJECT_DIR/.env"
@@ -69,6 +70,17 @@ if [ -f "$PID_FILE" ]; then
     rm -f "$PID_FILE" "$PGID_FILE"
 else
     echo "Nessun file PID trovato."
+fi
+
+# Arresta anche l'helper nativo avviato insieme al server.
+if [ -f "$HELPER_PID_FILE" ]; then
+    HPID=$(cat "$HELPER_PID_FILE" 2>/dev/null || echo "")
+    if [ -n "$HPID" ] && kill -0 "$HPID" 2>/dev/null; then
+        pkill -P "$HPID" 2>/dev/null || true
+        kill "$HPID" 2>/dev/null || true
+        echo "Helper input nativo arrestato."
+    fi
+    rm -f "$HELPER_PID_FILE"
 fi
 
 sleep 0.5

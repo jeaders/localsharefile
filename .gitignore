@@ -24,6 +24,10 @@ data/
 .server.log
 .server.pid
 .server.pid.pgid
+.helper.log
+.helper.pid
+# binario compilato dall'helper (si ricrea con helper/build-native.sh)
+helper/nodo-input
 
 # sistema
 .DS_Store
