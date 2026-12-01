@@ -352,6 +352,14 @@ La CA di NODO non è ancora installata su quel PC: vedi
 l'avviso (`Avanzate → Procedi`). Se hai cambiato rete o IP, rigenera con `npm run cert` e
 riavvia: la CA resta la stessa e non va reinstallata.
 
+**`https://IP:3443` non risponde, ma `localhost:3000` funziona.**
+Stai usando il dev server (`npm run dev`): serve l'app solo in HTTP e **non** accende il
+proxy HTTPS, quindi sulla 3443 non ascolta nessuno. Fermalo (`Ctrl+C`) e avvia
+`npm run server` (oppure `Avvia-NODO.command`); per sviluppare con HTTPS c'è `npm run dev:https`.
+Se è la 3000 a essere occupata da un altro processo, il server parte lo stesso e avvisa
+«salto il redirect su 3000»: l'app resta su `https://IP:3443`. Se invece è la 3443 a essere
+occupata, il server si ferma e lo dice, perché senza quella porta non c'è nessun NODO.
+
 **`ERR_SSL_PROTOCOL_ERROR` su `localhost:3000`.**
 Stavi aprendo in HTTPS la vecchia porta HTTP. Ora la 3000 risponde con un redirect a
 `https://localhost:3443`. Se l'errore resta, il server in esecuzione è una versione

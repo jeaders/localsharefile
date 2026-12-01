@@ -43,6 +43,12 @@ function startNext(): void {
 
   const child = spawn(process.execPath, args, { stdio: "inherit", env: { ...process.env } });
 
+  // Se il proxy esce per un errore (porta occupata) non deve lasciare in giro
+  // il Next che ha avviato: senza questo restava un processo orfano.
+  process.on("exit", () => {
+    if (!child.killed) child.kill("SIGTERM");
+  });
+
   const shutdown = () => {
     child.kill("SIGTERM");
     process.exit(0);
@@ -138,7 +144,7 @@ function listenUnified(
   port: number,
   tlsServer: https.Server,
   plainServer: http.Server,
-  onListening?: () => void,
+  options: { required?: boolean; onListening?: () => void } = {},
 ): void {
   const server = net.createServer((socket) => {
     socket.on("error", () => socket.destroy());
@@ -158,28 +164,42 @@ function listenUnified(
   });
 
   server.on("error", (error) => {
-    console.error(`[NODO] Porta ${port} non disponibile: ${(error as Error).message}`);
+    const message = (error as Error).message;
+    if (options.required) {
+      // Senza la porta HTTPS non c'è nessun NODO raggiungibile: meglio
+      // fermarsi con un messaggio chiaro che restare "avviati" a metà.
+      console.error(`[NODO] Porta ${port} non disponibile (${message}).`);
+      console.error("[NODO] Chiudi il processo che la occupa (per esempio `npm run dev`) e riavvia.");
+      process.exit(1);
+    }
+    console.warn(`[NODO] Porta ${port} occupata (${message}): salto il redirect su ${port}.`);
+    console.warn(`[NODO] L'app resta raggiungibile su https://<ip>:` + PROXY_PORT);
   });
 
-  server.listen(port, PROXY_HOST, onListening);
+  server.listen(port, PROXY_HOST, options.onListening);
 }
 
-listenUnified(PROXY_PORT, proxy, http.createServer(redirectToHttps), () => {
+listenUnified(PROXY_PORT, proxy, http.createServer(redirectToHttps), {
+  required: true,
+  onListening: () => {
   const urls = Object.entries(os.networkInterfaces())
     .flatMap(([, list]) => list ?? [])
     .filter((info) => info.family === "IPv4" || (info.family as unknown) === 4)
     .filter((info) => !info.internal)
     .map((info) => `https://${info.address}:${PROXY_PORT}`);
 
-  console.log(`[NODO] Proxy HTTPS sulla porta ${PROXY_PORT} (modalità ${DEV ? "sviluppo" : "produzione"})`);
-  console.log(`[NODO] Porta ${HTTP_PORT}: nessuna app, solo redirect a HTTPS`);
-  console.log("[NODO] Apri uno di questi indirizzi dagli altri dispositivi:");
-  for (const url of urls) console.log("  -", url);
-  console.log("[NODO] Avviso del certificato? Installa nodo-ca.pem una volta sola (vedi README).");
+    console.log(`[NODO] Proxy HTTPS sulla porta ${PROXY_PORT} (modalità ${DEV ? "sviluppo" : "produzione"})`);
+    console.log(`[NODO] Porta ${HTTP_PORT}: nessuna app, solo redirect a HTTPS`);
+    console.log("[NODO] Apri uno di questi indirizzi dagli altri dispositivi:");
+    for (const url of urls) console.log("  -", url);
+    console.log("[NODO] Avviso del certificato? Installa nodo-ca.pem una volta sola (vedi README).");
+  },
 });
 
-// La vecchia porta HTTP doveva rispondere 301 anche in TLS: chi digita
+// La vecchia porta HTTP risponde 301 anche in TLS: chi digita
 // "https://localhost:3000" riceve il redirect che lo porta all'app.
+// È un servizio di cortesia: se la porta è occupata (per esempio da `npm run
+// dev`) si limita a un avviso, l'app resta su HTTPS.
 listenUnified(HTTP_PORT, https.createServer(options, redirectToHttps), http.createServer(redirectToHttps));
 
 startNext();
