@@ -224,7 +224,7 @@ export default function HomePage() {
 
   const httpsUrl = serverInfo?.httpsUrl ?? "https://localhost:3443";
   const httpUrl = serverInfo
-    ? `http://localhost:${serverInfo.httpPort}`
+    ? `http://${serverInfo.primaryIp ?? "localhost"}:${serverInfo.httpPort}`
     : "http://localhost:3000";
 
   return (

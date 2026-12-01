@@ -49,6 +49,39 @@ if [ -f "$PID_FILE" ]; then
     rm -f "$PID_FILE" "$PGID_FILE"
 fi
 
+# --- Porte già occupate (es. `npm run dev` lasciato aperto) ---
+# L'avvio deve accorgersene subito: senza HTTPS non c'è nessun NODO, e un dev
+# server sulla 3000 farebbe partire tutto "a metà".
+check_ports_free() {
+    local port pids pid cmd found=0
+    command -v lsof >/dev/null 2>&1 || return 0
+    for port in "$HTTP_PORT" "$HTTPS_PORT" "$APP_PORT"; do
+        pids=$(lsof -nP -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null || true)
+        [ -z "$pids" ] && continue
+        for pid in $pids; do
+            cmd=$(ps -o command= -p "$pid" 2>/dev/null || true)
+            # Un NODO già nostro non è un conflitto: viene gestito dal PID file.
+            case "$cmd" in
+                *https-proxy.ts*) continue ;;
+            esac
+            found=1
+            echo "ERRORE: la porta $port è già occupata da un altro processo (PID $pid)."
+            echo "  $cmd"
+        done
+    done
+    [ "$found" = "1" ] || return 0
+    echo ""
+    echo "Chiudilo e riprova:"
+    echo "  - dev server di Next:  Ctrl+C nel suo terminale, oppure:  kill <PID>"
+    echo "  - un altro NODO:       ./stop-server.sh"
+    echo "  - porte diverse:       NODO_HTTP_PORT=3001 NODO_HTTPS_PORT=3444 ./start-server.sh"
+    return 1
+}
+
+if ! check_ports_free; then
+    exit 1
+fi
+
 # --- Node >= 20.9 ---
 if ! nodo_setup_path; then
     echo "ERRORE: Node.js >= 20.9.0 non trovato."

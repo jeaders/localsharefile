@@ -135,7 +135,7 @@ riaccoppiati. Chi ha il link ha accesso completo: trattalo come una password.
 
 | Porta | Variabile | Chi ascolta | Cosa risponde |
 |---|---|---|---|
-| `3000` | `NODO_HTTP_PORT` | il proxy, su `0.0.0.0` | **solo un redirect 301** a `https://…:3443`. L'app non viene mai servita qui. |
+| `3000` | `NODO_HTTP_PORT` | il proxy, su `0.0.0.0` | in chiaro **solo** `/ca` (istruzioni) e `/api/ca` (la CA da scaricare). Tutto il resto: **301** a `https://…:3443`. L'app non viene mai servita qui. |
 | `3443` | `NODO_HTTPS_PORT` | il proxy, su `0.0.0.0` | **l'app in HTTPS**; se arriva HTTP in chiaro, redirect a HTTPS. |
 | `3100` | `NODO_APP_PORT` | Next.js, solo su `127.0.0.1` | la vera app, raggiungibile solo dalla macchina del server. |
 
@@ -148,7 +148,7 @@ Cosa succede con l'indirizzo sbagliato:
 
 | Digiti | Prima | Adesso |
 |---|---|---|
-| `http://IP:3000` | connessione rifiutata dagli altri PC (Next era solo su loopback) | **301** → `https://IP:3443` |
+| `http://IP:3000` | connessione rifiutata dagli altri PC (Next era solo su loopback) | `/ca` e `/api/ca` in chiaro, il resto **301** → `https://IP:3443` |
 | `https://IP:3000` | `ERR_SSL_PROTOCOL_ERROR` (porta solo HTTP) | **301** → `https://IP:3443` |
 | `http://IP:3443` | connessione chiusa, pagina bianca | **301** → `https://IP:3443` |
 | `https://IP:3443` | app, con avviso del certificato | app, con avviso finché non installi la CA |
@@ -159,8 +159,10 @@ Cosa succede con l'indirizzo sbagliato:
 server. Basta installare la CA una volta su ogni PC: dopo, Chrome, Edge e Safari aprono NODO
 senza avvisi e la condivisione schermo parte subito.
 
-1. Il server espone la CA: `http://192.168.1.68:3000/api/ca` (scarica `nodo-ca.crt`).
-   In alternativa copia il file `nodo-ca.pem` a mano.
+1. Apri **`http://192.168.1.68:3000/ca`**: pagina di istruzioni e pulsante di download
+   (`/api/ca` restituisce direttamente il file `nodo-ca.crt`). È HTTP semplice di proposito,
+   così funziona anche quando il browser non si fida ancora del certificato. In alternativa
+   copia `nodo-ca.pem` a mano.
 2. **Windows** — PowerShell **come amministratore**:
    ```powershell
    .\scripts\trust-cert.ps1

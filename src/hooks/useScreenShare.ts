@@ -341,7 +341,11 @@ export function useScreenShare({
             remoteStreamRef.current.addTrack(event.track);
           }
           if (remoteVideoRef.current && remoteStreamRef.current) {
-            remoteVideoRef.current.srcObject = remoteStreamRef.current;
+            const video = remoteVideoRef.current;
+            if (video.srcObject !== remoteStreamRef.current) {
+              video.srcObject = remoteStreamRef.current;
+            }
+            void video.play().catch(() => setNeedsPlay(true));
           }
           setIsViewingRemote(true);
           setNeedsPlay(true);
@@ -703,13 +707,19 @@ export function useScreenShare({
     };
   }, [findOpenChannel, isControllingRemote, isViewingRemote]);
 
-  // Il video remoto viene montato condizionalmente: imposto srcObject qui.
+  // Il video remoto viene montato condizionalmente: imposto srcObject qui,
+  // una sola volta per elemento.
   useEffect(() => {
     if (!isViewingRemote) return;
     const video = remoteVideoRef.current;
     if (!video || !remoteStreamRef.current) return;
-    video.srcObject = remoteStreamRef.current;
-    void video.play().catch(() => setNeedsPlay(true));
+    if (video.srcObject !== remoteStreamRef.current) {
+      video.srcObject = remoteStreamRef.current;
+    }
+    void video
+      .play()
+      .then(() => setNeedsPlay(false))
+      .catch(() => setNeedsPlay(true));
   }, [isViewingRemote]);
 
   const sendCommandTo = useCallback(
@@ -767,8 +777,19 @@ export function useScreenShare({
     (local: HTMLVideoElement | null, remote: HTMLVideoElement | null) => {
       localVideoRef.current = local;
       remoteVideoRef.current = remote;
-      if (local && localStreamRef.current) local.srcObject = localStreamRef.current;
-      if (remote && remoteStreamRef.current) remote.srcObject = remoteStreamRef.current;
+      // Riassegnare srcObject a ogni render riavviava il media element: lo
+      // schermo remoto andava nero a ogni aggiornamento della lista dispositivi.
+      if (local && localStreamRef.current && local.srcObject !== localStreamRef.current) {
+        local.srcObject = localStreamRef.current;
+        void local.play().catch(() => {});
+      }
+      if (remote && remoteStreamRef.current && remote.srcObject !== remoteStreamRef.current) {
+        remote.srcObject = remoteStreamRef.current;
+        void remote
+          .play()
+          .then(() => setNeedsPlay(false))
+          .catch(() => setNeedsPlay(true));
+      }
     },
     [],
   );

@@ -46,15 +46,15 @@ export function HelpSection({ httpsUrl, httpUrl, currentOrigin, onShare }: Props
               <pre>{httpsUrl}</pre>
               <small>
                 La condivisione schermo richiede HTTPS. La prima volta il browser avvisa del
-                certificato: installa <code>nodo-ca.pem</code> (una volta sola, da{" "}
-                <code>/api/ca</code>) e l’avviso non compare più.
+                certificato: apri <code>{httpUrl}/ca</code> (in HTTP semplice), installa la CA
+                una volta sola e l’avviso non compare più.
               </small>
             </li>
             <li>
-              La porta HTTP <code>{httpUrl}</code> non serve l’app: risponde con un{" "}
-              <b>redirect a HTTPS</b>. Anche <code>https://…:3000</code> viene rimandato
-              all’indirizzo sicuro, quindi l’errore <code>ERR_SSL_PROTOCOL_ERROR</code> non
-              si presenta più. Per collegare un altro computer usa l’URL HTTPS qui sopra.
+              La porta HTTP <code>{httpUrl}</code> serve il certificato in chiaro:{" "}
+              <code>{httpUrl}/ca</code> mostra le istruzioni e il download, senza avvisi.
+              Per tutto il resto risponde con un <b>redirect a HTTPS</b>, quindi anche{" "}
+              <code>https://…:3000</code> finisce sull’indirizzo sicuro.
             </li>
           </ol>
         </div>

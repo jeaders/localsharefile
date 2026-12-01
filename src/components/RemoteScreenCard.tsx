@@ -55,7 +55,7 @@ export function RemoteScreenCard({ screen, selectedDevice, thisDeviceKey }: Prop
         {screen.isScreenSharing && (
           <div className="video-player-wrap">
             <span className="video-tag">Mio Schermo in Trasmissione</span>
-            <video ref={localVideoRef} playsInline muted className="actual-video" />
+            <video ref={localVideoRef} autoPlay playsInline muted className="actual-video" />
           </div>
         )}
 
@@ -88,11 +88,17 @@ export function RemoteScreenCard({ screen, selectedDevice, thisDeviceKey }: Prop
                 <MousePointer2 size={16} />
               </button>
             </span>
+            {/* autoPlay + muted: senza, Chrome blocca la riproduzione e
+                l'overlay "clicca per riprodurre" copriva il video, bloccando
+                anche il passaggio del mouse verso il controllo remoto. */}
             <video
               ref={remoteVideoRef}
+              autoPlay
+              muted
               playsInline
               className="actual-video"
               onClick={screen.playRemoteVideo}
+              onLoadedMetadata={screen.playRemoteVideo}
             />
             {screen.needsPlay && (
               <button className="video-play-overlay" onClick={screen.playRemoteVideo}>

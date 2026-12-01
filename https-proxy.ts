@@ -122,6 +122,110 @@ proxy.on("upgrade", (req, socket, head) => {
   socket.on("error", () => upstream.destroy());
 });
 
+const CA_FILE = join(process.cwd(), "nodo-ca.pem");
+
+/** Scarica la CA in chiaro: installarla è il passo che deve funzionare anche
+ *  quando il browser non si fida ancora del certificato. */
+function sendCaFile(res: http.ServerResponse): void {
+  try {
+    const pem = readFileSync(CA_FILE);
+    res.writeHead(200, {
+      "Content-Type": "application/x-x509-ca-cert",
+      "Content-Disposition": 'attachment; filename="nodo-ca.crt"',
+      "Content-Length": pem.length,
+      "Cache-Control": "no-store",
+    });
+    res.end(pem);
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("CA assente: esegui `npm run cert` sul computer del server.\n");
+  }
+}
+
+function caInstructionsPage(host: string): string {
+  const downloadUrl = `http://${host}:${HTTP_PORT}/api/ca`;
+  const appUrl = `https://${host}:${PROXY_PORT}`;
+  return `<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NODO · installa il certificato</title>
+<style>
+  body{margin:0;padding:32px;background:#0b1220;color:#e8eefc;
+    font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:720px;margin:0 auto}
+  h1{font-size:24px;margin:0 0 6px}
+  h2{font-size:17px;margin:0 0 6px}
+  p,li{color:#b9c6e0}
+  ol{padding-left:22px}
+  a.btn{display:inline-block;margin:14px 0;padding:12px 18px;border-radius:10px;
+    background:#3b82f6;color:#fff;text-decoration:none;font-weight:600}
+  code{background:#16223a;padding:2px 6px;border-radius:6px;color:#cfe0ff}
+  section{background:#111c31;border:1px solid #1e2d4a;border-radius:14px;margin:16px 0;padding:18px}
+  small{color:#8fa3c8}
+</style>
+</head>
+<body><main>
+  <h1>Installa il certificato di NODO</h1>
+  <p>Una volta sola, su questo computer: dopo, il browser apre <code>${appUrl}</code>
+     senza avvisi e la condivisione schermo funziona subito.</p>
+  <a class="btn" href="${downloadUrl}">Scarica nodo-ca.crt</a>
+  <section>
+    <h2>Windows</h2>
+    <ol>
+      <li>Scarica il file con il pulsante qui sopra.</li>
+      <li>Doppio clic su <code>nodo-ca.crt</code> → <b>Installa certificato</b> →
+          <b>Computer locale</b> → <b>Autorità di certificazione radice attendibili</b>.</li>
+      <li>Oppure, PowerShell come amministratore:
+          <code>certutil -addstore -f Root .\\nodo-ca.crt</code></li>
+      <li>Chiudi e riapri Chrome.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>macOS</h2>
+    <ol>
+      <li>Scarica il file, doppio clic, aggiungilo al portachiavi <b>Sistema</b>.</li>
+      <li>Apri <b>Accesso Portachiavi</b> → <b>Sistema</b> → <b>NODO Local CA</b> →
+          <b>Mostra info</b> → <b>Fidati</b> → <b>Usa sempre</b>.</li>
+      <li>Oppure, sul Mac del server: <code>npm run cert:trust</code>.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Firefox</h2>
+    <p>Firefox usa un archivio suo: <b>Impostazioni → Privacy e sicurezza → Certificati →
+       Autorità → Importa</b> e scegli il file scaricato.</p>
+  </section>
+  <p><a href="${appUrl}">Apri NODO</a> · <small>La CA è pubblica e vale 10 anni;
+     la chiave privata resta sul computer del server.</small></p>
+</main></body>
+</html>`;
+}
+
+/**
+ * Porta HTTP pubblica: qui NON si redirige tutto, altrimenti il certificato
+ * sarebbe impossibile da scaricare (l'avviso HTTPS blocca il download).
+ * Restano in chiaro solo la CA e la sua pagina di istruzioni.
+ */
+function handleHttpPort(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const path = (req.url ?? "/").split("?")[0];
+  const host = (req.headers.host ?? "").replace(/:\d+$/, "") || "localhost";
+
+  if (path === "/api/ca") {
+    sendCaFile(res);
+    return;
+  }
+  if (path === "/ca" || path === "/ca/") {
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(caInstructionsPage(host));
+    return;
+  }
+  redirectToHttps(req, res);
+}
+
 /** Risposta unica per ogni indirizzo sbagliato: 301 verso l'HTTPS giusto. */
 function redirectToHttps(req: http.IncomingMessage, res: http.ServerResponse): void {
   const host = (req.headers.host ?? "").replace(/:\d+$/, "") || "localhost";
@@ -196,10 +300,8 @@ listenUnified(PROXY_PORT, proxy, http.createServer(redirectToHttps), {
   },
 });
 
-// La vecchia porta HTTP risponde 301 anche in TLS: chi digita
-// "https://localhost:3000" riceve il redirect che lo porta all'app.
-// È un servizio di cortesia: se la porta è occupata (per esempio da `npm run
-// dev`) si limita a un avviso, l'app resta su HTTPS.
-listenUnified(HTTP_PORT, https.createServer(options, redirectToHttps), http.createServer(redirectToHttps));
+// La vecchia porta HTTP serve la CA in chiaro e, per tutto il resto, risponde
+// 301 anche in TLS: chi digita "https://localhost:3000" viene portato all'app.
+listenUnified(HTTP_PORT, https.createServer(options, redirectToHttps), http.createServer(handleHttpPort));
 
 startNext();
