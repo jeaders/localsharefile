@@ -21,6 +21,7 @@ da aprire. Tutto in casa tua, senza cloud e senza account.
 - [Requisiti](#requisiti)
 - [Avvio rapido](#avvio-rapido)
 - [Collegare un altro computer](#collegare-un-altro-computer)
+- [Porte, redirect e certificato](#porte-redirect-e-certificato)
 - [Sicurezza](#sicurezza)
 - [Architettura](#architettura)
 - [API](#api)
@@ -44,8 +45,9 @@ da aprire. Tutto in casa tua, senza cloud e senza account.
   segnali: niente polling ogni secondo.
 - **Accesso con token condiviso.** Le API di lettura e scrittura richiedono un token;
   il primo dispositivo si accoppia da solo, gli altri ricevono un link con token.
-- **TLS in casa.** Proxy HTTPS con certificato self-signed generato al volo, necessario
-  per `getDisplayMedia` e per non far viaggiare il token in chiaro.
+- **TLS in casa.** Proxy HTTPS con CA locale e certificato firmato, generati al volo:
+  installi la CA una volta sui PC e l'avviso del browser sparisce. Serve anche a
+  `getDisplayMedia` e a non far viaggiare il token in chiaro.
 - **Comandi remoti.** Apri un URL sul PC remoto, invia un messaggio, leggi un appunto,
   fai suonare un avviso.
 - **Zero servizi esterni.** Basta un PostgreSQL (Neon, Supabase o locale) e Node.
@@ -91,9 +93,10 @@ npm run server             # build se serve, certificato TLS, proxy HTTPS, apre 
 `npm run server` stampa gli indirizzi della rete:
 
 ```
-[NODO] Proxy HTTPS su porta 3443 (modalità produzione)
+[NODO] Proxy HTTPS sulla porta 3443 (modalità produzione)
+[NODO] Porta 3000: nessuna app, solo redirect a HTTPS
 [NODO] Apri uno di questi indirizzi dagli altri dispositivi:
-  - https://192.168.1.63:3443
+  - https://192.168.1.68:3443
 ```
 
 Per fermare tutto: `npm run server:stop`.
@@ -106,17 +109,74 @@ npm run dev:https    # https://localhost:3443 (proxy HTTPS, serve per la condivi
 ```
 
 > La condivisione dello schermo richiede un **contesto sicuro**: `localhost` oppure HTTPS.
-> Da un altro PC apri sempre l'URL `https://…` e accetta l'avviso del certificato la prima volta.
+> Da un altro PC apri sempre l'URL `https://…` e accetta l'avviso del certificato la prima volta
+> (oppure installa la CA, così l'avviso non compare).
+>
+> La porta `3000` non serve l'app: risponde con un **redirect 301** a HTTPS, quindi
+> `http://192.168.1.68:3000`, `https://192.168.1.68:3000` e `http://192.168.1.68:3443`
+> finiscono tutti sull'app. Dettagli in [Porte, redirect e certificato](#porte-redirect-e-certificato).
 
 ## Collegare un altro computer
 
 1. Sulla macchina del server, apri NODO: l'accoppiamento è **automatico** (richiesta da loopback).
-2. Premi **Condividi URL**: il link copiato contiene il token, es. `https://192.168.1.63:3443/?token=…`.
+2. Premi **Condividi URL**: il link copiato contiene il token e l'**IP reale del server**,
+   es. `https://192.168.1.68:3443/?token=…` (mai `localhost`, che sugli altri PC non esiste).
 3. Incollalo sull'altro PC: viene accoppiato al primo accesso e il token finisce in un cookie.
+4. La prima volta il browser avvisa del certificato: installa la CA di NODO **una volta sola**
+   (vedi sotto) e l'avviso non compare più.
 
 Il token vive in `data/nodo-token` (permessi `600`) oppure in `NODO_TOKEN`. Per revocare
 tutti gli accessi: cancella il file (o cambia `NODO_TOKEN`) e riavvia; i dispositivi vanno
-riaccoppiati.
+riaccoppiati. Chi ha il link ha accesso completo: trattalo come una password.
+
+## Porte, redirect e certificato
+
+### Le tre porte e chi risponde
+
+| Porta | Variabile | Chi ascolta | Cosa risponde |
+|---|---|---|---|
+| `3000` | `NODO_HTTP_PORT` | il proxy, su `0.0.0.0` | **solo un redirect 301** a `https://…:3443`. L'app non viene mai servita qui. |
+| `3443` | `NODO_HTTPS_PORT` | il proxy, su `0.0.0.0` | **l'app in HTTPS**; se arriva HTTP in chiaro, redirect a HTTPS. |
+| `3100` | `NODO_APP_PORT` | Next.js, solo su `127.0.0.1` | la vera app, raggiungibile solo dalla macchina del server. |
+
+Perché è così: `getDisplayMedia` (condivisione schermo) richiede un contesto sicuro, quindi
+l'app deve viaggiare su HTTPS; e Next resta su loopback così il proxy è l'unico ingresso e
+`X-Forwarded-For` è affidabile. La porta 3000 esiste solo come porta d'ingresso "di cortesia":
+non espone nessuna API, risponde con un redirect e basta.
+
+Cosa succede con l'indirizzo sbagliato:
+
+| Digiti | Prima | Adesso |
+|---|---|---|
+| `http://IP:3000` | connessione rifiutata dagli altri PC (Next era solo su loopback) | **301** → `https://IP:3443` |
+| `https://IP:3000` | `ERR_SSL_PROTOCOL_ERROR` (porta solo HTTP) | **301** → `https://IP:3443` |
+| `http://IP:3443` | connessione chiusa, pagina bianca | **301** → `https://IP:3443` |
+| `https://IP:3443` | app, con avviso del certificato | app, con avviso finché non installi la CA |
+
+### Rendere affidabile il certificato (niente più avviso)
+
+`npm run cert` crea una **CA locale** (`nodo-ca.pem`) e firma con quella il certificato del
+server. Basta installare la CA una volta su ogni PC: dopo, Chrome, Edge e Safari aprono NODO
+senza avvisi e la condivisione schermo parte subito.
+
+1. Il server espone la CA: `http://192.168.1.68:3000/api/ca` (scarica `nodo-ca.crt`).
+   In alternativa copia il file `nodo-ca.pem` a mano.
+2. **Windows** — PowerShell **come amministratore**:
+   ```powershell
+   .\scripts\trust-cert.ps1
+   ```
+   Oppure doppio clic sul `.crt` → *Installa certificato* → *Computer locale* →
+   *Autorità di certificazione radice attendibili*.
+3. **macOS**: `npm run cert:trust` (chiede la password e aggiunge la CA al portachiavi di sistema).
+4. **Firefox** usa un archivio suo: *Impostazioni → Privacy e sicurezza → Certificati →
+   Autorità → Importa* e scegli `nodo-ca.pem`.
+5. Chiudi e riapri il browser.
+
+La CA vale 10 anni e **non cambia** quando rigeneri il certificato del server (dopo un cambio
+di IP o alla scadenza): i PC che l'hanno installata continuano a fidarsi. Per rimuoverla,
+cancella "NODO Local CA" dal portachiavi (macOS) o dall'archivio certificati (Windows).
+Se elimini `nodo-ca.pem` e `nodo-ca-key.pem`, `npm run cert` ne crea una nuova e va
+reinstallata sui PC.
 
 ## Sicurezza
 
@@ -129,6 +189,7 @@ Cosa fa NODO:
 | Cookie `SameSite=Lax` (+ `Secure` dietro HTTPS) | `/api/pairing` |
 | Accoppiamento automatico **solo** da loopback | `isLoopbackRequest()` |
 | `X-Forwarded-For` fidato solo perché Next ascolta su `127.0.0.1` | `https-proxy.ts` |
+| Porta 3000 senza applicazione: solo redirect, nessuna API in chiaro | `https-proxy.ts` |
 | Helper: allowlist di origini locali + token | `helper/input-agent.mjs` |
 | Validazione di URL/comandi remoti (niente `javascript:`) | `/api/signals` |
 | Header `nosniff`, `DENY`, `no-referrer`, `Permissions-Policy` | `next.config.ts` |
@@ -137,7 +198,8 @@ Cosa fa NODO:
 Cosa **non** fa:
 
 - non è pensato per essere esposto a Internet: il modello di fiducia è "rete locale fidata";
-- il certificato è self-signed (nessuna CA), quindi il browser mostra un avviso;
+- il certificato è firmato da una CA locale creata da NODO: finché non la installi su un PC,
+  il suo browser mostra un avviso;
 - chi ottiene il token ha accesso completo: trattalo come una password della rete;
 - l'helper bypassa le protezioni del browser: installalo solo su macchine tue.
 
@@ -231,7 +293,8 @@ curl -H "X-Nodo-Token: $TOKEN" -o scaricato.zip https://localhost:3443/api/files
 | `npm run build` / `npm start` | build e avvio di produzione (Next solo su loopback) |
 | `npm run db:migrate` | schema, indici, backfill blob → disco (idempotente) |
 | `npm run db:generate` | nuova migrazione SQL in `drizzle/` dallo schema |
-| `npm run cert` | rigenera il certificato TLS con gli IP correnti |
+| `npm run cert` | crea la CA locale (se manca) e rigenera il certificato TLS con gli IP correnti |
+| `npm run cert:trust` | installa la CA nel portachiavi di macOS (una volta sola) |
 | `npm run helper` / `helper:install` | helper di input nativo |
 | `npm run lint` / `typecheck` | ESLint e TypeScript |
 
@@ -275,16 +338,24 @@ Sicurezza dell'helper: accetta solo origini `localhost`/`127.0.0.1`/`10.x`/`192.
 | `DATABASE_URL` | — | **obbligatoria**, connessione PostgreSQL |
 | `DATABASE_SSL_REJECT_UNAUTHORIZED` | `true` | verifica del certificato del DB |
 | `NODO_TOKEN` | generato | token condiviso (≥ 16 caratteri) |
-| `NODO_HTTP_PORT` | `3000` | porta interna di Next (solo loopback) |
-| `NODO_HTTPS_PORT` | `3443` | porta del proxy HTTPS esposto in LAN |
+| `NODO_APP_PORT` | `3100` | porta interna di Next (solo loopback, non va esposta) |
+| `NODO_HTTP_PORT` | `3000` | porta HTTP pubblica: risponde solo con un redirect a HTTPS |
+| `NODO_HTTPS_PORT` | `3443` | porta HTTPS pubblica: è questa da aprire sugli altri PC |
 | `NODO_ALLOWED_ORIGINS` | — | origini extra ammesse in sviluppo, separate da virgola |
 | `NODO_MAX_UPLOAD_MB` | `2048` | dimensione massima di un upload |
 
 ## Risoluzione problemi
 
 **Il browser dice che la connessione non è privata.**
-È il certificato self-signed: accetta l'avviso (`Avanzate → Procedi`). Se hai cambiato rete
-o IP, rigenera con `npm run cert` e riavvia.
+La CA di NODO non è ancora installata su quel PC: vedi
+[Porte, redirect e certificato](#porte-redirect-e-certificato). Nel frattempo puoi accettare
+l'avviso (`Avanzate → Procedi`). Se hai cambiato rete o IP, rigenera con `npm run cert` e
+riavvia: la CA resta la stessa e non va reinstallata.
+
+**`ERR_SSL_PROTOCOL_ERROR` su `localhost:3000`.**
+Stavi aprendo in HTTPS la vecchia porta HTTP. Ora la 3000 risponde con un redirect a
+`https://localhost:3443`. Se l'errore resta, il server in esecuzione è una versione
+precedente: `npm run server:stop`, poi riavvia.
 
 **La condivisione schermo non parte.**
 Serve HTTPS (o `localhost`) e il permesso di *Registrazione schermo* su macOS. Su Firefox

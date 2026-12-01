@@ -12,12 +12,14 @@ source "$PROJECT_DIR/nodo-env.sh"
 nodo_load_env_file "$PROJECT_DIR/.env"
 HTTP_PORT="${NODO_HTTP_PORT:-3000}"
 HTTPS_PORT="${NODO_HTTPS_PORT:-3443}"
+APP_PORT="${NODO_APP_PORT:-3100}"
 
 # Esportate di proposito: https-proxy.ts e le rotte Next leggono process.env,
 # non le variabili di questa shell. Senza export una porta personalizzata
 # restava sulle 3443 mentre l'app ne annunciava un'altra.
 export NODO_HTTP_PORT="$HTTP_PORT"
 export NODO_HTTPS_PORT="$HTTPS_PORT"
+export NODO_APP_PORT="$APP_PORT"
 export NODO_HTTPS_URL="https://localhost:$HTTPS_PORT"
 
 INTERACTIVE=0
@@ -39,8 +41,8 @@ if [ -f "$PID_FILE" ]; then
     PID=$(cat "$PID_FILE" 2>/dev/null || echo "")
     if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
         echo "Server già attivo (PID: $PID)"
-        echo "  HTTP:  http://localhost:$HTTP_PORT"
         echo "  HTTPS: https://localhost:$HTTPS_PORT"
+        echo "  HTTP:  http://localhost:$HTTP_PORT (solo redirect a HTTPS)"
         apri_browser "$NODO_HTTPS_URL"
         exit 0
     fi
@@ -101,11 +103,11 @@ fi
 
 echo "Attesa del server..."
 for _ in $(seq 1 30); do
-    if curl -s --max-time 1 "http://localhost:$HTTP_PORT/api/health" >/dev/null 2>&1; then
+    if curl -s --max-time 1 "http://127.0.0.1:$APP_PORT/api/health" >/dev/null 2>&1; then
         echo ""
         echo "Server avviato (PID: $PARENT_PID)"
-        echo "  HTTP:  http://localhost:$HTTP_PORT"
         echo "  HTTPS: https://localhost:$HTTPS_PORT"
+        echo "  HTTP:  http://localhost:$HTTP_PORT (solo redirect a HTTPS)"
         echo ""
         echo "Token di accesso: data/nodo-token"
         echo "Il primo dispositivo collegato via localhost viene accoppiato in automatico;"

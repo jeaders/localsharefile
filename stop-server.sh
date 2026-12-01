@@ -9,8 +9,15 @@ source "$PROJECT_DIR/nodo-env.sh"
 nodo_load_env_file "$PROJECT_DIR/.env"
 HTTP_PORT="${NODO_HTTP_PORT:-3000}"
 HTTPS_PORT="${NODO_HTTPS_PORT:-3443}"
+APP_PORT="${NODO_APP_PORT:-3100}"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
+
+# Vivo vuol dire che Next risponde sulla porta interna: le porte pubbliche
+# risponderebbero 301 anche solo per un processo rimasto appeso.
+server_alive() {
+    curl -s --max-time 1 "http://127.0.0.1:$APP_PORT/api/health" >/dev/null 2>&1
+}
 
 INTERACTIVE=0
 if [ -t 0 ] && [ -t 1 ]; then
@@ -66,10 +73,10 @@ fi
 
 sleep 0.5
 
-if curl -s --max-time 1 "http://localhost:$HTTP_PORT/api/health" >/dev/null 2>&1; then
+if server_alive; then
     if [ "$FORCE" = "1" ] && command -v lsof >/dev/null 2>&1; then
         # Solo le porte di NODO, e solo su richiesta esplicita (--force).
-        PIDS=$(lsof -ti "tcp:$HTTP_PORT" "tcp:$HTTPS_PORT" 2>/dev/null || true)
+        PIDS=$(lsof -ti "tcp:$HTTP_PORT" "tcp:$HTTPS_PORT" "tcp:$APP_PORT" 2>/dev/null || true)
         if [ -n "$PIDS" ]; then
             echo "Arresto dei processi rimasti sulle porte $HTTP_PORT/$HTTPS_PORT: $PIDS"
             # shellcheck disable=SC2086
@@ -77,14 +84,14 @@ if curl -s --max-time 1 "http://localhost:$HTTP_PORT/api/health" >/dev/null 2>&1
             sleep 0.5
         fi
     else
-        echo "ATTENZIONE: qualcosa risponde ancora sulla porta $HTTP_PORT."
+        echo "ATTENZIONE: il server risponde ancora sulla porta interna $APP_PORT."
         echo "Se sei sicuro che sia NODO, rilancia con: npm run server:stop -- --force"
         exit 1
     fi
 fi
 
-if curl -s --max-time 1 "http://localhost:$HTTP_PORT/api/health" >/dev/null 2>&1; then
-    echo "ATTENZIONE: la porta $HTTP_PORT è ancora occupata."
+if server_alive; then
+    echo "ATTENZIONE: la porta $APP_PORT è ancora occupata."
     exit 1
 fi
 

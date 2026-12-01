@@ -7,8 +7,12 @@ import os from "node:os";
 import { join } from "node:path";
 
 const DEV = process.argv.includes("--dev");
-const NEXT_PORT = Number(process.env.NODO_HTTP_PORT ?? 3000);
+// Porta interna di Next: solo loopback, non è mai un indirizzo da condividere.
+const APP_PORT = Number(process.env.NODO_APP_PORT ?? 3100);
+// Porta pubblica HTTPS: è l'indirizzo da aprire sugli altri PC.
 const PROXY_PORT = Number(process.env.NODO_HTTPS_PORT ?? 3443);
+// Porta pubblica HTTP: non serve l'app, risponde solo con un redirect a HTTPS.
+const HTTP_PORT = Number(process.env.NODO_HTTP_PORT ?? 3000);
 const NEXT_HOST = "127.0.0.1";
 const PROXY_HOST = "0.0.0.0";
 
@@ -34,8 +38,8 @@ function normalizeIp(value: string | undefined): string {
 
 function startNext(): void {
   const args = DEV
-    ? ["./node_modules/next/dist/bin/next", "dev", "-H", NEXT_HOST, "-p", String(NEXT_PORT)]
-    : ["./node_modules/next/dist/bin/next", "start", "-H", NEXT_HOST, "-p", String(NEXT_PORT)];
+    ? ["./node_modules/next/dist/bin/next", "dev", "-H", NEXT_HOST, "-p", String(APP_PORT)]
+    : ["./node_modules/next/dist/bin/next", "start", "-H", NEXT_HOST, "-p", String(APP_PORT)];
 
   const child = spawn(process.execPath, args, { stdio: "inherit", env: { ...process.env } });
 
@@ -67,7 +71,7 @@ const proxy = https.createServer(options, (req, res) => {
   // via d'ingresso è questo proxy (Next ascolta solo su 127.0.0.1).
   const headers: http.OutgoingHttpHeaders = {
     ...req.headers,
-    host: `${NEXT_HOST}:${NEXT_PORT}`,
+    host: `${NEXT_HOST}:${APP_PORT}`,
     "x-forwarded-for": normalizeIp(req.socket.remoteAddress),
     "x-forwarded-proto": "https",
     "x-forwarded-host": req.headers.host ?? "",
@@ -76,7 +80,7 @@ const proxy = https.createServer(options, (req, res) => {
   const proxyReq = http.request(
     {
       hostname: NEXT_HOST,
-      port: NEXT_PORT,
+      port: APP_PORT,
       path: req.url ?? "/",
       method: req.method,
       headers,
@@ -98,7 +102,7 @@ const proxy = https.createServer(options, (req, res) => {
 
 // Il traffico WebSocket (hot reload in sviluppo) viaggia in tunnel diretto.
 proxy.on("upgrade", (req, socket, head) => {
-  const upstream = net.connect(NEXT_PORT, NEXT_HOST, () => {
+  const upstream = net.connect(APP_PORT, NEXT_HOST, () => {
     const headerLines = Object.entries(req.headers)
       .map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(", ") : value}`)
       .join("\r\n");
@@ -112,46 +116,70 @@ proxy.on("upgrade", (req, socket, head) => {
   socket.on("error", () => upstream.destroy());
 });
 
-// Un browser a cui si digita solo "192.168.1.68:3443" prova prima HTTP: senza
-// questo, un server solo-TLS chiude la connessione e resta una pagina bianca,
-// senza nemmeno l'avviso del certificato. Qui la porta accetta entrambi: i byte
-// che iniziano con 0x16 sono un handshake TLS, tutto il resto è HTTP in chiaro
-// e riceve un redirect a HTTPS.
-const plainHttp = http.createServer((req, res) => {
+/** Risposta unica per ogni indirizzo sbagliato: 301 verso l'HTTPS giusto. */
+function redirectToHttps(req: http.IncomingMessage, res: http.ServerResponse): void {
   const host = (req.headers.host ?? "").replace(/:\d+$/, "") || "localhost";
   const target = `https://${host}:${PROXY_PORT}${req.url ?? "/"}`;
   res.writeHead(301, { Location: target, "Cache-Control": "no-store" });
   res.end(`NODO usa HTTPS: ${target}\n`);
-});
+}
 
-const server = net.createServer((socket) => {
-  socket.on("error", () => socket.destroy());
-  socket.once("readable", () => {
-    const first = socket.read(1) as Buffer | null;
-    if (!first || first.length === 0) {
-      socket.destroy();
-      return;
-    }
-    socket.unshift(first);
-    if (first[0] === 0x16) {
-      proxy.emit("connection", socket);
-    } else {
-      plainHttp.emit("connection", socket);
-    }
+/**
+ * Una porta che parla due protocolli: TLS verso `tlsServer`, HTTP in chiaro
+ * verso `plainServer`. Il primo byte di un handshake TLS è sempre 0x16
+ * (record "handshake"), quindi basta sbirciarlo per smistare la connessione.
+ *
+ * Serve per due motivi: un browser a cui si digita "IP:porta" prova prima
+ * HTTP (una porta solo-TLS chiude la connessione e resta una pagina bianca) e
+ * chi apre `https://localhost:3000` trova il certificato invece di un
+ * ERR_SSL_PROTOCOL_ERROR.
+ */
+function listenUnified(
+  port: number,
+  tlsServer: https.Server,
+  plainServer: http.Server,
+  onListening?: () => void,
+): void {
+  const server = net.createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.once("readable", () => {
+      const first = socket.read(1) as Buffer | null;
+      if (!first || first.length === 0) {
+        socket.destroy();
+        return;
+      }
+      socket.unshift(first);
+      if (first[0] === 0x16) {
+        tlsServer.emit("connection", socket);
+      } else {
+        plainServer.emit("connection", socket);
+      }
+    });
   });
-});
 
-server.listen(PROXY_PORT, PROXY_HOST, () => {
+  server.on("error", (error) => {
+    console.error(`[NODO] Porta ${port} non disponibile: ${(error as Error).message}`);
+  });
+
+  server.listen(port, PROXY_HOST, onListening);
+}
+
+listenUnified(PROXY_PORT, proxy, http.createServer(redirectToHttps), () => {
   const urls = Object.entries(os.networkInterfaces())
     .flatMap(([, list]) => list ?? [])
     .filter((info) => info.family === "IPv4" || (info.family as unknown) === 4)
     .filter((info) => !info.internal)
     .map((info) => `https://${info.address}:${PROXY_PORT}`);
 
-  console.log(`[NODO] Proxy HTTPS su porta ${PROXY_PORT} (modalità ${DEV ? "sviluppo" : "produzione"})`);
+  console.log(`[NODO] Proxy HTTPS sulla porta ${PROXY_PORT} (modalità ${DEV ? "sviluppo" : "produzione"})`);
+  console.log(`[NODO] Porta ${HTTP_PORT}: nessuna app, solo redirect a HTTPS`);
   console.log("[NODO] Apri uno di questi indirizzi dagli altri dispositivi:");
   for (const url of urls) console.log("  -", url);
-  console.log("[NODO] La prima volta accetta l'avviso sul certificato self-signed.");
+  console.log("[NODO] Avviso del certificato? Installa nodo-ca.pem una volta sola (vedi README).");
 });
+
+// La vecchia porta HTTP doveva rispondere 301 anche in TLS: chi digita
+// "https://localhost:3000" riceve il redirect che lo porta all'app.
+listenUnified(HTTP_PORT, https.createServer(options, redirectToHttps), http.createServer(redirectToHttps));
 
 startNext();

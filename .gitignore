@@ -15,6 +15,7 @@ next-env.d.ts
 !.env.example
 *.pem
 *.key
+*.srl
 
 # dati caricati dagli utenti (contengono file personali)
 data/

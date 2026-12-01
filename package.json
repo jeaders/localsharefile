@@ -22,6 +22,7 @@
     "server": "./start-server.sh",
     "server:stop": "./stop-server.sh",
     "cert": "./scripts/gen-cert.sh",
+    "cert:trust": "./scripts/trust-cert.sh",
     "db:migrate": "tsx migrate.ts",
     "db:generate": "drizzle-kit generate",
     "lint": "eslint .",

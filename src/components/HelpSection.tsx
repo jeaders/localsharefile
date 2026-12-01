@@ -44,13 +44,17 @@ export function HelpSection({ httpsUrl, httpUrl, currentOrigin, onShare }: Props
             <li>
               Dagli altri PC apri l’indirizzo HTTPS mostrato dal server:
               <pre>{httpsUrl}</pre>
-              <small>La condivisione schermo richiede HTTPS: accetta l’avviso del certificato.</small>
+              <small>
+                La condivisione schermo richiede HTTPS. La prima volta il browser avvisa del
+                certificato: installa <code>nodo-ca.pem</code> (una volta sola, da{" "}
+                <code>/api/ca</code>) e l’avviso non compare più.
+              </small>
             </li>
             <li>
-              Sulla porta HTTP <code>{httpUrl}</code> l’app risponde{" "}
-              <b>solo sul computer del server</b>: Next.js ascolta su 127.0.0.1, quindi
-              dagli altri PC quella porta rifiuta la connessione. Per collegare un altro
-              computer usa sempre l’indirizzo HTTPS qui sopra.
+              La porta HTTP <code>{httpUrl}</code> non serve l’app: risponde con un{" "}
+              <b>redirect a HTTPS</b>. Anche <code>https://…:3000</code> viene rimandato
+              all’indirizzo sicuro, quindi l’errore <code>ERR_SSL_PROTOCOL_ERROR</code> non
+              si presenta più. Per collegare un altro computer usa l’URL HTTPS qui sopra.
             </li>
           </ol>
         </div>
