@@ -112,7 +112,36 @@ proxy.on("upgrade", (req, socket, head) => {
   socket.on("error", () => upstream.destroy());
 });
 
-proxy.listen(PROXY_PORT, PROXY_HOST, () => {
+// Un browser a cui si digita solo "192.168.1.68:3443" prova prima HTTP: senza
+// questo, un server solo-TLS chiude la connessione e resta una pagina bianca,
+// senza nemmeno l'avviso del certificato. Qui la porta accetta entrambi: i byte
+// che iniziano con 0x16 sono un handshake TLS, tutto il resto è HTTP in chiaro
+// e riceve un redirect a HTTPS.
+const plainHttp = http.createServer((req, res) => {
+  const host = (req.headers.host ?? "").replace(/:\d+$/, "") || "localhost";
+  const target = `https://${host}:${PROXY_PORT}${req.url ?? "/"}`;
+  res.writeHead(301, { Location: target, "Cache-Control": "no-store" });
+  res.end(`NODO usa HTTPS: ${target}\n`);
+});
+
+const server = net.createServer((socket) => {
+  socket.on("error", () => socket.destroy());
+  socket.once("readable", () => {
+    const first = socket.read(1) as Buffer | null;
+    if (!first || first.length === 0) {
+      socket.destroy();
+      return;
+    }
+    socket.unshift(first);
+    if (first[0] === 0x16) {
+      proxy.emit("connection", socket);
+    } else {
+      plainHttp.emit("connection", socket);
+    }
+  });
+});
+
+server.listen(PROXY_PORT, PROXY_HOST, () => {
   const urls = Object.entries(os.networkInterfaces())
     .flatMap(([, list]) => list ?? [])
     .filter((info) => info.family === "IPv4" || (info.family as unknown) === 4)

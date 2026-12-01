@@ -47,8 +47,10 @@ export function HelpSection({ httpsUrl, httpUrl, currentOrigin, onShare }: Props
               <small>La condivisione schermo richiede HTTPS: accetta l’avviso del certificato.</small>
             </li>
             <li>
-              Servizio HTTP locale, se ti serve solo lo scambio file:
-              <pre>{httpUrl}</pre>
+              Sulla porta HTTP <code>{httpUrl}</code> l’app risponde{" "}
+              <b>solo sul computer del server</b>: Next.js ascolta su 127.0.0.1, quindi
+              dagli altri PC quella porta rifiuta la connessione. Per collegare un altro
+              computer usa sempre l’indirizzo HTTPS qui sopra.
             </li>
           </ol>
         </div>

@@ -95,16 +95,29 @@ export default function HomePage() {
 
   const copyShareLink = useCallback(async () => {
     const token = storedToken();
-    const base = `${window.location.origin}/`;
+    // Il link serve agli altri computer: va costruito con l'IP reale del
+    // server. Con window.location.origin, sul PC del server (localhost o
+    // 127.0.0.1) si copiava un indirizzo che fuori da quella macchina non
+    // apre nulla, perché lì non esiste nessun NODO.
+    const isLoopbackHost = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(
+      window.location.hostname,
+    );
+    const base = (serverInfo?.httpsUrl ?? window.location.origin).replace(/\/+$/, "");
+    // Se il server non ha ancora risposto e siamo su loopback, meglio non
+    // copiare un indirizzo inutile: lo si dice all'utente.
+    if (isLoopbackHost && !serverInfo?.httpsUrl) {
+      showToast("Attendi un istante: sto leggendo l'IP del server…");
+      return;
+    }
     // Il link contiene il token: chi lo apre resta accoppiato a questo server.
-    const url = token ? `${base}?token=${encodeURIComponent(token)}` : base;
+    const url = token ? `${base}/?token=${encodeURIComponent(token)}` : `${base}/`;
     try {
       await navigator.clipboard.writeText(url);
       showToast("Link copiato: contiene il token di accesso");
     } catch {
       showToast(`Indirizzo da aprire: ${url}`);
     }
-  }, [showToast]);
+  }, [serverInfo, showToast]);
 
   const handleRenameThisDevice = useCallback(() => {
     const next = window.prompt(
@@ -211,7 +224,7 @@ export default function HomePage() {
 
   const httpsUrl = serverInfo?.httpsUrl ?? "https://localhost:3443";
   const httpUrl = serverInfo
-    ? `http://${serverInfo.primaryIp ?? "localhost"}:${serverInfo.httpPort}`
+    ? `http://localhost:${serverInfo.httpPort}`
     : "http://localhost:3000";
 
   return (
